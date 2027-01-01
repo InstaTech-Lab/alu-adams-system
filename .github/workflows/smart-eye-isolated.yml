@@ -33,12 +33,19 @@ jobs:
           printf '\nSE_URL=http://127.0.0.1:8765\nSE_KEY=%s\nSE_VIEW=%s\n' "$SE_KEY" "$SE_VIEW" >> .env
           chmod -R ugo+rwX storage
           docker compose up -d --build app db
-          for i in $(seq 1 60); do
-            if docker compose exec -T db mariadb-admin ping --silent >/dev/null 2>&1; then break; fi
+          # A socket ping can succeed while MariaDB's init-only server is still running.
+          ready=0
+          for i in $(seq 1 90); do
+            if docker compose exec -T --user www-data app php -r 'require "app/bootstrap.php"; try { exit((int)App\Core\DB::value("SELECT 1")===1?0:1); } catch(Throwable $e) {exit(1);}' >/dev/null 2>&1; then ready=1; break; fi
             sleep 2
           done
-          docker compose exec -T db mariadb-admin ping --silent >/dev/null
-          docker compose exec -T --user www-data app php bin/install.php > "$RUNNER_TEMP/erp-install.log"
+          test "$ready" = 1 || { echo "Application PDO connection never became ready"; exit 1; }
+          echo "Application PDO connected to disposable MariaDB"
+          if ! docker compose exec -T --user www-data app php bin/install.php > "$RUNNER_TEMP/erp-install.log" 2>&1; then
+            grep -E 'Applying |SQLSTATE|Fatal error|Uncaught' "$RUNNER_TEMP/erp-install.log" | tail -n 12 || true
+            grep -E 'SQLSTATE|Fatal error|Uncaught' storage/logs/php-errors.log | tail -n 12 || true
+            exit 1
+          fi
           docker compose exec -T --user www-data app php bin/migrate.php --status
           python3 -c 'import json; print(json.dumps([{"name":f"QA camera {i}","src":"rtsp://example.invalid/synthetic"} for i in range(1,26)]))' > "$RUNNER_TEMP/qa-cameras.json"
           app_id="$(docker compose ps -q app)"
