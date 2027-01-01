@@ -1,0 +1,17 @@
+<?php
+return [
+    'key'=>'smarteye','name'=>'Smart Eye','order'=>2,
+    'permissions'=>[
+        'smarteye.view'=>['Open AI overview','sensitive'=>true],
+        'smarteye.camera'=>['View all factory cameras and incidents','sensitive'=>true],
+        'smarteye.ask'=>['Ask ERP assistant','sensitive'=>true],
+        'smarteye.export'=>['Download camera reports','sensitive'=>true],
+    ],
+    'menu'=>[['group'=>'main','label'=>'Smart Eye','icon'=>'layout-dashboard','route'=>'eye.home','permission'=>'smarteye.view','order'=>2]],
+    'routes'=>[
+        ['GET','/ai-center','EyeController@index','smarteye.view','eye.home'],
+        ['GET','/ai-center/frames','EyeController@frames','smarteye.camera','eye.frames'],
+        ['GET','/ai-center/export','EyeController@download','smarteye.export','eye.export'],
+        ['POST','/ai-center/ask','EyeController@index','smarteye.ask','eye.ask'],
+    ],
+];

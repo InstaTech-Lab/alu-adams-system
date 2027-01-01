@@ -1,0 +1,33 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart Eye | ALU ADAMS</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08111c;color:#e6edf6;font:15px/1.55 Tahoma,Arial}header,.row,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding:15px 2%;border-bottom:1px solid #233346;background:#0e1a28}h1,h2,p{margin:0}h1{font-size:22px}h2{font-size:17px}small,footer{color:#99adbf}b{color:#44dfc0}.brand{font:bold 21px Arial;letter-spacing:1px;display:flex;align-items:center;gap:10px}.brand svg{width:35px}main{margin:16px 2%;display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px}button{cursor:pointer;font:inherit;color:inherit;background:#142337;border:1px solid #28394d;border-radius:8px;padding:5px 14px}button:hover,button.on{color:#67f3d6;background:#113536;border-color:#278d81}#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;direction:ltr;margin-top:14px}#grid button{aspect-ratio:16/9;position:relative;padding:0;overflow:hidden;display:block;background:#152334}#grid img{display:block;width:100%;height:100%;object-fit:cover}#grid span{position:absolute;inset:auto 0 0;direction:rtl;text-align:right;font-size:13px;padding:12px 8px 5px;background:linear-gradient(transparent,#02050aed);font-weight:bold}#grid i{position:absolute;top:7px;right:7px;background:#38ebaf;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 3px #09172799}#grid .down i{background:#f87d68}.down img{visibility:hidden}#grid .hot{border:2px solid #ff9872}aside{background:#101c2b;border:1px solid #223448;border-radius:14px;padding:16px}#alerts button{display:block;text-align:right;margin:10px 0;width:100%;padding:12px;border-right:3px solid #ff9872}#alerts button.erp{border-right-color:#b49af9}#alerts small{display:block;margin-bottom:6px}#mode{font-size:13px;color:#ffc579}footer{margin-top:12px;font-size:13px}dialog{width:min(920px,95%);border:1px solid #344860;background:#101c2b;color:white;border-radius:14px}dialog::backdrop{background:#020811de}dialog img{width:100%;margin-top:12px}#info{margin-top:12px}#tag{color:#ffad89}#net{font-size:14px}@media(max-width:970px){main{grid-template-columns:1fr}#grid{grid-template-columns:repeat(3,1fr)}}@media(max-width:560px){#grid{grid-template-columns:repeat(2,1fr)}}
+</style>
+<header><div class="row"><h1>كاميرات المراقبة</h1><small>ALU ADAMS　 /　 ERP</small></div><span id="mode">جارٍ الاتصال</span><div dir="ltr" class="brand"><svg viewBox="0 0 44 32" fill="none" stroke="#44dfc0" stroke-width="3"><path d="M2 16 Q22 -10 42 16 Q22 42 2 16Z"/><circle cx="22" cy="16" r="7"/></svg>SMART <b>EYE</b></div></header>
+<main><section><nav><div class="row"><button class="on" id="all">كل الكاميرات</button><button id="flag">مرتبطة بتنبيه</button></div><b id="net"></b></nav><div id="grid"></div><footer><span>اضغط على أي كاميرا لتكبيرها</span><span id="time"></span></footer></section>
+<aside><div class="row"><h2>سجل التنبيهات</h2><b id="total"></b></div><small>حالات للمراجعة البشرية</small><div id="alerts"></div><div id="info"></div></aside></main>
+<dialog id="modal"><div class="row"><h2 id="title"></h2><button id="close">إغلاق ×</button></div><img id="focusCam" alt="المعاينة الحالية"><p id="tag"></p></dialog>
+<script>
+const $=id=>document.getElementById(id),tiles={},modal=$('modal');let current=0,filtered=false,last='',sock,watch;
+function zoom(id,msg=''){current=id;const t=tiles[id];$('title').textContent=t.name;$('focusCam').hidden=!t.online;if(t.online)$('focusCam').src=t.im.src;$('tag').textContent=msg+' • '+(t.online?'المعاينة الحالية فقط':'الكاميرا غير متصلة');modal.showModal()}
+$('close').onclick=()=>modal.close();modal.onclose=()=>{current=0};
+function filter(v){filtered=v;for(const t of Object.values(tiles))t.b.style.display=v&&!t.hot?'none':'';$('all').classList.toggle('on',!v);$('flag').classList.toggle('on',v)}
+$('all').onclick=()=>filter(false);$('flag').onclick=()=>filter(true);
+function update(s){
+ $('mode').textContent=s.demo?'محاكاة • 5 مقاطع مكررة وتنبيهات تجريبية':'معاينة كاميرات المصنع';
+ $('net').textContent=s.cameras.filter(c=>c.online).length+' / '+s.cameras.length+' متصلة';
+ $('time').textContent=new Date().toLocaleTimeString('ar-EG',{timeZone:'Africa/Cairo'})+' القاهرة';
+ for(const c of s.cameras){
+ if(!tiles[c.id]){let b=document.createElement('button'),im=new Image(),name=document.createElement('span');im.alt='';b.append(im,name,document.createElement('i'));b.onclick=()=>zoom(c.id);$('grid').append(b);tiles[c.id]={b,im,name:c.name,label:name}}
+ let t=tiles[c.id];t.online=c.online;t.hot=s.alerts.some(x=>x.camera===c.id);t.b.className=(t.hot?'hot ':'')+(c.online?'':'down');t.label.textContent=c.name+(c.online?'':' • منقطعة');if(current===c.id)$('focusCam').hidden=!c.online}
+ filter(filtered);let sig=JSON.stringify(s.alerts);if(sig===last)return;last=sig;$('total').textContent=s.alerts.length;$('alerts').replaceChildren();
+ for(const e of s.alerts){let b=document.createElement('button'),sub=document.createElement('small');b.className=e.source;sub.textContent=(e.source==='erp'?'ERP':'كاميرا '+e.camera)+' • '+new Date(e.at).toLocaleTimeString('ar-EG',{timeZone:'Africa/Cairo'});b.append(sub,e.title.replaceAll('stock_withdrawal','صرف الخامات').replaceAll('approval_granted','تسجيل الموافقة'));b.onclick=()=>{if(e.camera)zoom(e.camera,e.title);else $('info').textContent='مرجع الحدث '+e.key+' • راجع مستند العملية في النظام'};$('alerts').append(b)}
+}
+function connect(){
+ const w=sock=new WebSocket(new URL('ws',location.href.replace(/^http/,'ws')));w.binaryType='arraybuffer';
+ w.onmessage=({data})=>{if(typeof data==='string'){update(JSON.parse(data));clearTimeout(watch);watch=setTimeout(()=>w.close(),5500);return}
+ const id=new Uint8Array(data)[0],t=tiles[id];if(!t)return;
+ const old=t.im.src;t.im.src=URL.createObjectURL(new Blob([data.slice(1)],{type:'image/jpeg'}));if(current===id)$('focusCam').src=t.im.src;if(old)URL.revokeObjectURL(old)};
+ w.onclose=()=>{clearTimeout(watch);$('net').textContent='الاتصال منقطع • إعادة المحاولة';modal.close();for(const t of Object.values(tiles)){t.online=false;t.b.classList.add('down');t.label.textContent='انقطع الاتصال'}setTimeout(connect,2000)}
+}connect()
+</script></html>
