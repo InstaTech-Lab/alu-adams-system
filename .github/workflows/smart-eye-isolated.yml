@@ -1,0 +1,71 @@
+name: Smart Eye isolated ERP validation
+on:
+  push:
+    branches:
+      - qa/smarteye-erp-isolated-20270102
+    paths:
+      - .github/workflows/smart-eye-isolated.yml
+      - tests/smart_eye_isolated_ci.php
+permissions:
+  contents: read
+concurrency:
+  group: smarteye-erp-isolated-validation
+  cancel-in-progress: true
+jobs:
+  isolate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      COMPOSE_PROJECT_NAME: smarteye-ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Provision disposable PHP and MariaDB
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SE_KEY="$(openssl rand -hex 32)" SE_VIEW="$(openssl rand -hex 32)"
+          echo "::add-mask::$SE_KEY"
+          echo "::add-mask::$SE_VIEW"
+          cp .env.example .env
+          sed -i "s/^APP_KEY=.*/APP_KEY=$(openssl rand -hex 32)/" .env
+          printf '\nSE_URL=http://127.0.0.1:8765\nSE_KEY=%s\nSE_VIEW=%s\n' "$SE_KEY" "$SE_VIEW" >> .env
+          chmod -R ugo+rwX storage
+          docker compose up -d --build app db
+          for i in $(seq 1 60); do
+            if docker compose exec -T db mariadb-admin ping --silent >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker compose exec -T db mariadb-admin ping --silent >/dev/null
+          docker compose exec -T --user www-data app php bin/install.php > "$RUNNER_TEMP/erp-install.log"
+          docker compose exec -T --user www-data app php bin/migrate.php --status
+          python3 -c 'import json; print(json.dumps([{"name":f"QA camera {i}","src":"rtsp://example.invalid/synthetic"} for i in range(1,26)]))' > "$RUNNER_TEMP/qa-cameras.json"
+          app_id="$(docker compose ps -q app)"
+          docker run -d --name smarteye-ci-edge --network "container:$app_id" \
+            -v "$PWD/edge:/edge:ro" -v "$RUNNER_TEMP/qa-cameras.json:/qa-cameras.json:ro" \
+            -e SE_KEY -e SE_VIEW -e SE_CONFIG=/qa-cameras.json -e SE_EXTERNAL_FRAMES=1 \
+            -e SE_DB=/tmp/qa.sqlite -e SE_ORIGIN=https://erp.example.invalid \
+            -w /edge python:3.12-slim bash -ec 'apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null && pip install --no-cache-dir -q -r requirements.txt && exec uvicorn app:app --host 127.0.0.1 --port 8765' >/dev/null
+          for i in $(seq 1 90); do
+            if docker compose exec -T app php -r '$c=stream_context_create(["http"=>["timeout"=>1,"header"=>"X-SE-View: ".getenv("SE_VIEW")]]);exit(@file_get_contents("http://127.0.0.1:8765/smart-eye/api/state",false,$c)===false?1:0);' >/dev/null 2>&1; then
+              echo "Private edge bridge is ready"
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' smarteye-ci-edge)" != true ]; then
+              echo "Edge setup failed; no production systems touched"
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "Private edge bridge did not start in time"
+          exit 1
+      - name: Test actual ERP and authenticated private camera API
+        run: |
+          docker compose exec -T --user www-data app php tests/smart_eye.php
+          docker compose exec -T --user www-data -e SMART_EYE_CI=1 app php tests/smart_eye_isolated_ci.php
+      - name: Clean up this disposable runner
+        if: always()
+        run: |
+          docker rm -f smarteye-ci-edge 2>/dev/null || true
+          docker compose down --volumes --remove-orphans || true
