@@ -62,7 +62,7 @@ else out.textContent='لا يوجد ظهور موثق في آخر 24 ساعة.';
 <article><h2><?= $txt('Ask about your ERP') ?></h2>
 <form method="post" action="<?= e(route('eye.ask')) ?>"><input type="hidden" name="_token" value="<?= e(Csrf::token()) ?>">
 <label style="flex:1;min-width:180px" for="eye-q"><?= $txt('Question or record number') ?><input id="eye-q" required minlength="2" maxlength="220" name="question" dir="auto" value="<?= e($q) ?>"></label><button class="go"><?= $txt('Ask') ?></button></form>
-<div><?php foreach(['How many cameras are online?','Active projects count','General summary'] as $sample): ?><button type="button" onclick="document.getElementById('eye-q').value=this.textContent"><?= $txt($sample) ?></button> <?php endforeach ?></div>
+<div><?php foreach(['How many cameras are online?','Active projects count','General summary','External processing scrap','Supplier receipt quality and timeliness'] as $sample): ?><button type="button" onclick="document.getElementById('eye-q').value=this.textContent"><?= $txt($sample) ?></button> <?php endforeach ?></div>
 <?php if($answer!==''): ?><p style="white-space:pre-line" dir="auto"><?= e($answer) ?></p><?php foreach($sources as $i=>$r): ?><a href="<?= e($r['url']) ?>"><?= $i+1 ?>. <?= e($r['title']) ?> <small><?= e($r['subtitle']??'') ?></small></a><?php endforeach;endif ?>
 </article>
 <?php elseif($tab==='wall'): ?>
@@ -74,6 +74,9 @@ else out.textContent='لا يوجد ظهور موثق في آخر 24 ساعة.';
 <button id="wall-tv" type="button"><?= $txt('TV Mode') ?></button>
 <span id="wall-mode-status" aria-live="polite"></span>
 </div>
+<?php if(\App\Modules\SmartEye\PtzController::enabled()): ?>
+<?= \App\Core\View::partial('smarteye::ptz',['cams'=>$cams]) ?>
+<?php endif ?>
 <small id="health"><?= $txt('Preview · select a camera to enlarge') ?></small>
 <div id="eye-alerts" aria-live="polite"></div>
 <div id="grid"  data-url="<?= e(route('eye.frames')) ?>"></div></section>
