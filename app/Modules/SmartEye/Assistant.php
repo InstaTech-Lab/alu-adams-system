@@ -20,6 +20,7 @@ final class Assistant
     public static function answer(string $q,array $metrics,array $links,?array $state,?array $report): array
     {
         $ar=preg_match('/\p{Arabic}/u',$q);
+        if (($topic=Analytics::topic($q))!==null) return Analytics::answer($topic,(bool)$ar);
         $sources=[];
         $lookup=trim(preg_replace('/^(?:ابحث عن|ابحث|دورلي على|اعرض|search for|find|search)\s+/iu','',$q));
         if (preg_match('/كاميرا|كاميرات|تنبيه|تنبيهات|camera|alert/iu',$q)) {
