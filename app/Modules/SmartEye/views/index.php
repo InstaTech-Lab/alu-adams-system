@@ -5,7 +5,7 @@ $home=route('eye.home');
 $txt=fn($v)=>e(t($v));
 ?>
 <style>
-.eye{display:grid;gap:18px;min-width:0}.eye nav,.eye form,.eye header{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.eye header{justify-content:space-between}.eye h1,.eye h2{margin:0}.eye nav a,.eye button,.eye .dl{border-radius:9px;padding:10px 15px;font-weight:600;border:1px solid var(--border);text-decoration:none;cursor:pointer;background:var(--bg-surface);color:var(--text)}.eye nav [aria-current],.eye .dl,.eye .go{background:var(--primary);color:var(--white)}.eye .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}.eye article,.eye .tile{display:grid;gap:10px;border:1px solid var(--border);padding:18px;border-radius:14px;background:var(--bg-surface);overflow:auto}.eye .tile strong{font-size:26px;color:var(--brand-600)}.eye small,.eye label{color:var(--text-muted)}.eye input,.eye select{display:block;width:100%;padding:10px;border-radius:7px;border:1px solid var(--border);background:var(--bg-surface);color:var(--text)}.eye form{align-items:end}.eye table{width:100%;text-align:start}.eye td,.eye th{text-align:start;padding:10px;border-block-end:1px solid var(--border)}.eye #grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}.eye #grid button{padding:5px;background:var(--ink-900);color:var(--white);overflow:hidden}.eye img{width:100%;aspect-ratio:16/9;object-fit:contain}.eye #grid .big{grid-column:1/-1;grid-row:1}.eye .offline{color:var(--danger)}@media(max-width:850px){.eye #grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.eye{display:grid;gap:18px;min-width:0}.eye nav,.eye form,.eye header{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.eye header{justify-content:space-between}.eye h1,.eye h2{margin:0}.eye nav a,.eye button,.eye .dl{border-radius:9px;padding:10px 15px;font-weight:600;border:1px solid var(--border);text-decoration:none;cursor:pointer;background:var(--bg-surface);color:var(--text)}.eye nav [aria-current],.eye .dl,.eye .go{background:var(--primary);color:var(--white)}.eye .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}.eye article,.eye .tile{display:grid;gap:10px;border:1px solid var(--border);padding:18px;border-radius:14px;background:var(--bg-surface);overflow:auto}.eye .tile strong{font-size:26px;color:var(--brand-600)}.eye small,.eye label{color:var(--text-muted)}.eye input,.eye select{display:block;width:100%;padding:10px;border-radius:7px;border:1px solid var(--border);background:var(--bg-surface);color:var(--text)}.eye form{align-items:end}.eye table{width:100%;text-align:start}.eye td,.eye th{text-align:start;padding:10px;border-block-end:1px solid var(--border)}.eye #grid{display:grid;grid-template-columns:repeat(var(--wall-columns,5),minmax(0,1fr));gap:6px}.eye #grid button{padding:5px;background:var(--ink-900);color:var(--white);overflow:hidden}.eye img{width:100%;aspect-ratio:16/9;object-fit:contain}.eye #grid [hidden]{display:none!important}.eye #grid .big{grid-column:1/-1;grid-row:1}.eye .offline{color:var(--danger)}.eye #eye-wall:fullscreen{background:#101c2b;color:white;overflow:auto;padding:20px}.eye #eye-wall:fullscreen button{color:white;background:#233346}.eye #eye-wall:fullscreen #grid{gap:5px}.eye #layout-options select{width:auto}@media(max-width:850px){.eye #grid{grid-template-columns:repeat(var(--wall-columns,2),minmax(0,1fr))}}
 </style>
 <section class="eye">
 <header><div><small>ALU ADAMS · <?= $txt('Operations') ?></small><h1>Smart Eye</h1></div>
@@ -26,6 +26,11 @@ $access=\App\Core\Router::routeAccess($routeName); ?>
 <?php endforeach ?></div></article>
 <?php if(!$metrics): ?><small><?= $txt('No accessible ERP indicators.') ?></small><?php endif ?>
 <?php elseif($tab==='audit'): ?>
+<h2><?= $txt('ERP audit findings · review required') ?></h2>
+<?php if(!isset($audit['rows'])): ?><p><?= $txt('Audit feed unavailable') ?></p><?php elseif(!$audit['rows']): ?><p><?= $txt('No findings in recorded events today; this does not confirm full ERP coverage') ?></p><?php else: ?>
+<table><thead><tr><th><?= $txt('Time') ?></th><th><?= $txt('Action') ?></th><th><?= $txt('Finding') ?></th></tr></thead><tbody>
+<?php foreach($audit['rows'] as $a):foreach($a['findings'] as $finding): ?><tr><td><?= e($a['at']) ?></td><td><?= e($a['action']) ?></td><td><?= e($finding['priority'].' · '.$finding['title']) ?></td></tr><?php endforeach;endforeach ?>
+</tbody></table><?php if($audit['truncated']??false): ?><small><?= $txt('Results truncated') ?></small><?php endif;endif ?>
 <h2><?= $txt('Latest ERP activity · up to 40 records') ?></h2>
 <table><thead><tr><th><?= $txt('Time') ?></th><th><?= $txt('Record type') ?></th><th><?= $txt('Action') ?></th></tr></thead><tbody>
 <?php foreach ($activity as $a): ?><tr><td><?= e($a['created_at']) ?></td><td><?= e($a['entity_type']) ?></td><td><?= e($a['action']) ?></td></tr><?php endforeach ?>
@@ -44,12 +49,32 @@ $access=\App\Core\Router::routeAccess($routeName); ?>
 <?php if($answer!==''): ?><p style="white-space:pre-line" dir="auto"><?= e($answer) ?></p><?php foreach($sources as $i=>$r): ?><a href="<?= e($r['url']) ?>"><?= $i+1 ?>. <?= e($r['title']) ?> <small><?= e($r['subtitle']??'') ?></small></a><?php endforeach;endif ?>
 </article>
 <?php elseif($tab==='wall'): ?>
+<section id="eye-wall">
+<div id="layout-options" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+<label for="wall-layout"><?= $txt('Camera layout') ?></label>
+<select id="wall-layout"><option value="1">1 × 1</option><option value="2">2 × 2</option><option value="3">3 × 3</option><option value="4">4 × 4</option><option value="5" selected>5 × 5</option></select>
+<button id="wall-prev" type="button" aria-label="Previous camera page">‹</button><span id="wall-page" aria-live="polite"></span><button id="wall-next" type="button" aria-label="Next camera page">›</button>
+<button id="wall-tv" type="button"><?= $txt('TV Mode') ?></button>
+<span id="wall-mode-status" aria-live="polite"></span>
+</div>
 <small id="health"><?= $txt('Preview · select a camera to enlarge') ?></small>
 <div id="eye-alerts" aria-live="polite"></div>
-<div id="grid"  data-url="<?= e(route('eye.frames')) ?>"></div>
+<div id="grid"  data-url="<?= e(route('eye.frames')) ?>"></div></section>
 <script>
 (()=>{
  const grid=document.getElementById('grid'), status=document.getElementById('health'), cards=new Map();
+ const wall=document.getElementById('eye-wall'), layout=document.getElementById('wall-layout'), tv=document.getElementById('wall-tv');
+ let page=0;const prev=document.getElementById('wall-prev'),next=document.getElementById('wall-next'),pageLabel=document.getElementById('wall-page');
+ const size=()=>Number(layout.value)**2;
+ const ordered=()=>[...cards.entries()].sort((a,b)=>a[0]-b[0]);
+ function paginate(){const entries=ordered(), pages=Math.max(1,Math.ceil(entries.length/size()));page=Math.max(0,Math.min(page,pages-1));entries.forEach(([,b],i)=>{b.hidden=i<page*size()||i>=(page+1)*size()});prev.disabled=page===0;next.disabled=page>=pages-1;pageLabel.textContent=(page+1)+' / '+pages}
+ function clearFocus(){for(const b of cards.values())b.classList.remove('big')}
+ prev.onclick=()=>{page--;clearFocus();paginate()};next.onclick=()=>{page++;clearFocus();paginate()};
+ layout.addEventListener('change',()=>{if(/^[1-5]$/.test(layout.value)){grid.style.setProperty('--wall-columns',layout.value);page=0;clearFocus();paginate()}});
+ grid.style.setProperty('--wall-columns',layout.value);
+ const syncTV=()=>tv.setAttribute('aria-pressed',String(document.fullscreenElement===wall));
+ tv.addEventListener('click',async()=>{const status=document.getElementById('wall-mode-status');try{if(document.fullscreenElement===wall)await document.exitFullscreen();else if(wall.requestFullscreen)await wall.requestFullscreen();else throw Error();status.textContent=''}catch{status.textContent='Fullscreen unavailable'}syncTV()});
+ document.addEventListener('fullscreenchange',syncTV);syncTV();
  async function update(){
   try{
    if(document.hidden)return;
@@ -62,7 +87,7 @@ $access=\App\Core\Router::routeAccess($routeName); ?>
    for(const alert of recent.slice(0,5)){
     const link=document.createElement('button');
     link.type='button';link.textContent='#'+alert.camera+' · '+alert.title;
-    link.onclick=()=>cards.get(alert.camera)?.click();
+    link.onclick=()=>{const i=ordered().findIndex(([id])=>id===alert.camera);if(i>=0){page=Math.floor(i/size());paginate();cards.get(alert.camera)?.click()}};
     list.append(link);
    }
    for(const c of cameras){
@@ -79,11 +104,11 @@ $access=\App\Core\Router::routeAccess($routeName); ?>
     b.lastChild.textContent=c.name+(flagged?' · !':'')+(c.online?'':' · Offline');
    }
    for(const [id,b] of cards)if(!cameras.some(c=>c.id===id)){b.remove();cards.delete(id)}
-   status.textContent=cameras.filter(c=>c.online).length+' / '+cameras.length+' online · '+new Date().toLocaleTimeString();
-  }catch{document.getElementById('eye-alerts').replaceChildren();grid.replaceChildren();cards.clear();status.textContent='Preview unavailable'}
+   paginate();status.textContent=cameras.filter(c=>c.online).length+' / '+cameras.length+' online · '+new Date().toLocaleTimeString();
+  }catch{document.getElementById('eye-alerts').replaceChildren();grid.replaceChildren();cards.clear();paginate();status.textContent='Preview unavailable'}
   finally{setTimeout(update,1000)}
  }
- update();
+ paginate();update();
 })();
 </script>
 <?php else: ?>
@@ -98,7 +123,7 @@ $access=\App\Core\Router::routeAccess($routeName); ?>
 <article><h2><?= $txt('Camera events for review') ?></h2>
 <?php if(!$report): ?><?= $txt('History unavailable') ?><?php elseif(!$rows): ?><?= $txt('No events in this period') ?><?php else: ?>
 <small><?= $txt('Showing latest records') ?> · <?= min(count($rows),$tab==='overview'?8:100) ?> / <?= count($rows) ?><?= $report['truncated']?$txt('+ Narrow filters to export'):'' ?></small>
-<table><thead><tr><th><?= $txt('Cairo time') ?></th><th><?= $txt('Camera') ?></th><th><?= $txt('Event') ?></th></tr></thead><tbody>
-<?php foreach(array_slice($rows,0,$tab==='overview'?8:100) as $r): ?><tr><td><?= e($r['at']) ?></td><td><?= (int)$r['camera'] ?></td><td><?= $txt(EyeController::TYPES[$r['kind']]??'Review') ?></td></tr><?php endforeach ?>
+<table><thead><tr><th><?= $txt('Cairo time') ?></th><th><?= $txt('Camera') ?></th><th><?= $txt('Event') ?></th><th><?= $txt('Evidence') ?></th></tr></thead><tbody>
+<?php foreach(array_slice($rows,0,$tab==='overview'?8:100) as $r): ?><tr><td><?= e($r['at']) ?></td><td><?= (int)$r['camera'] ?></td><td><?= $txt(EyeController::TYPES[$r['kind']]??'Review') ?></td><td><?php if(($r['has_evidence']??false) && Permission::scope('smarteye.evidence')==='all'): ?><a target="_blank" rel="noopener noreferrer" href="<?= e(route('eye.evidence').'?'.http_build_query(['id'=>$r['id']])) ?>"><?= $txt('View evidence') ?></a><?php else: ?>—<?php endif ?></td></tr><?php endforeach ?>
 </tbody></table><?php endif ?></article><?php endif ?>
 </section>

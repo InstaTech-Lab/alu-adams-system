@@ -26,6 +26,8 @@ Router::load();
 verify(Router::routeAccess('eye.export')==='smarteye.export');
 verify(Router::match('POST','/ai-center/ask')[0]['access']==='smarteye.ask');
 denied(fn()=>(new EyeController)->download(),403);
+denied(fn()=>(new EyeController)->evidence(),403);
+verify(Router::routeAccess('eye.evidence')==='smarteye.evidence');
 denied(fn()=>EyeController::filters(['camera'=>26]),422);
 denied(fn()=>EyeController::filters(['end'=>'2027-02-30']),422);
 $state=['cameras'=>[['name'=>'A','online'=>true],['name'=>'B','online'=>false]]];
