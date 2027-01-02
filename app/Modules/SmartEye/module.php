@@ -5,6 +5,7 @@ return [
         'smarteye.view'=>['Open AI overview','sensitive'=>true],
         'smarteye.camera'=>['View all factory cameras and incidents','sensitive'=>true],
         'smarteye.ask'=>['Ask ERP assistant','sensitive'=>true],
+        'smarteye.locate'=>['Look up last verified staff sighting','sensitive'=>true],
         'smarteye.evidence'=>['View stored incident evidence','sensitive'=>true],
         'smarteye.export'=>['Download camera reports','sensitive'=>true],
     ],
@@ -14,6 +15,7 @@ return [
         ['GET','/ai-center/frames','EyeController@frames','smarteye.camera','eye.frames'],
         ['GET','/ai-center/evidence','EyeController@evidence','smarteye.evidence','eye.evidence'],
         ['GET','/ai-center/export','EyeController@download','smarteye.export','eye.export'],
+        ['POST','/ai-center/location','EyeController@locate','smarteye.locate','eye.locate'],
         ['POST','/ai-center/ask','EyeController@index','smarteye.ask','eye.ask'],
     ],
 ];

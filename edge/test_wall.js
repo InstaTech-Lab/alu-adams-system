@@ -26,7 +26,7 @@ async function main(){
  const doc={getElementById:k=>elements[k],createElement:()=>new Element(),fullscreenElement:null,addEventListener(){}};
  elements['eye-wall'].requestFullscreen=async()=>{doc.fullscreenElement=elements['eye-wall']};
  doc.exitFullscreen=async()=>{doc.fullscreenElement=null};
- const code=fs.readFileSync(path.resolve(__dirname,'../app/Modules/SmartEye/views/index.php'),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+ const code=fs.readFileSync(path.resolve(__dirname,'../app/Modules/SmartEye/views/index.php'),'utf8').match(/<script>\s*\(\(\)=>\{\s*const grid=([\s\S]*?)<\/script>/)[0].replace(/^<script>|<\/script>$/g,'');
  const cameraList=Array.from({length:25},(_,i)=>({id:i+1,name:'Camera '+(i+1),online:true,jpg:null}));
  vm.runInNewContext(code,{document:doc,fetch:async()=>({ok:true,json:async()=>({cameras:cameraList,alerts:[{camera:24,title:'Review',at:new Date().toISOString()}]})}),AbortSignal,Date,setTimeout:()=>0});
  await new Promise(setImmediate);

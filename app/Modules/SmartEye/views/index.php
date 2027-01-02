@@ -41,6 +41,23 @@ $access=\App\Core\Router::routeAccess($routeName); ?>
 <table><thead><tr><?php foreach(['Time','Camera','Event','Verified staff code','Check'] as $label): ?><th><?= $txt($label) ?></th><?php endforeach ?></tr></thead><tbody>
 <?php foreach ($review as [$at,$camera,$kind,$code,$check]): ?><tr><td><?= e($at) ?></td><td><?= (int)$camera ?></td><td><?= $txt(EyeController::TYPES[$kind]??'Review') ?></td><td><?= e((string)$code) ?></td><td><?= $txt($check) ?></td></tr><?php endforeach ?>
 </tbody></table>
+<?php elseif($tab==='location'): ?>
+<article><h2><?= $txt('Last verified sighting') ?></h2>
+<p><?= $txt('Last verified camera observation only. Not a live position; ambiguous or missing sightings are not guessed.') ?></p>
+<form id="location-query" method="post" action="<?= e(route('eye.locate')) ?>">
+<input type="hidden" name="_token" value="<?= e(Csrf::token()) ?>">
+<label><?= $txt('Employee code') ?><input name="code" required maxlength="60" autocomplete="off"></label><button type="submit"><?= $txt('Search') ?></button>
+</form><p id="location-result" aria-live="polite"></p></article>
+<script>
+(()=>{const form=document.getElementById('location-query'),out=document.getElementById('location-result');let running=false;
+form.onsubmit=async e=>{e.preventDefault();if(running)return;running=true;out.textContent='جاري الاستعلام…';
+try{const r=await fetch(form.action,{method:'POST',body:new FormData(form),cache:'no-store',headers:{'X-Requested-With':'XMLHttpRequest'},signal:AbortSignal.timeout(7000)});
+if(!r.ok)throw Error();const v=await r.json();
+if(v.status==='last_seen')out.textContent='آخر ظهور موثق: '+v.camera_name+' · '+new Date(v.seen_at).toLocaleString('ar-EG',{timeZone:'Africa/Cairo'})+(v.stale?' · قديم، المكان الحالي غير مؤكد':' · لا يمثل مكانا لحظيا');
+else if(v.status==='ambiguous')out.textContent='ظهور متعارض، لا يمكن تحديد المكان بثقة.';
+else out.textContent='لا يوجد ظهور موثق في آخر 24 ساعة.';
+}catch{out.textContent='الاستعلام غير متاح أو السجل غير مصرح به.'}finally{running=false}}})();
+</script>
 <?php elseif($tab==='ask'): ?>
 <article><h2><?= $txt('Ask about your ERP') ?></h2>
 <form method="post" action="<?= e(route('eye.ask')) ?>"><input type="hidden" name="_token" value="<?= e(Csrf::token()) ?>">

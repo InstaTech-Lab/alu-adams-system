@@ -2,8 +2,9 @@
 declare(strict_types=1);
 namespace App\Modules\SmartEye;
 
-use App\Core\{Controller,Env,HttpException,Permission,Search};
+use App\Core\{Controller,Env,HttpException,Permission,Search,DB,Auth,Request};
 use App\Modules\Dashboard\MetricRepository;
+use App\Modules\Employees\EmployeeRepository;
 
 final class EyeController extends Controller
 {
@@ -59,6 +60,26 @@ final class EyeController extends Controller
         echo $image;
     }
 
+    public function locate(): void
+    {
+        $this->requireView(true);
+        if (Permission::scope('smarteye.locate')!=='all' || !can('hr.employees.view')) throw new HttpException(403,'Location lookup denied.');
+        $code=$_POST['code']??null;
+        if (!is_string($code) || !strlen(trim($code)) || mb_strlen($code)>60) throw new HttpException(422,'Invalid employee code.');
+        [$scope,$params]=EmployeeRepository::scope();
+        $employee=DB::one('SELECT r.id FROM employees r WHERE r.code=? AND r.status=\'active\' AND ('.$scope.')',[trim($code),...$params]);
+        if (!$employee) throw new HttpException(404,'Employee unavailable.');
+        $id=(int)$employee['id'];
+        // If the audit insert fails, fail closed: no employee location is disclosed.
+        DB::insert('audit_log',[
+            'user_id'=>Auth::id(),'ip'=>Request::ip(),'entity_type'=>'employee','entity_id'=>$id,
+            'action'=>'smart_eye_location_lookup','reason'=>'Authorized last sighting query'
+        ]);
+        $v=$this->edge('last-seen',['employee_id'=>$id]);
+        if (!$v || !in_array($v['status']??'', ['not_seen','ambiguous','last_seen'],true)) $this->json(['status'=>'unavailable'],503);
+        $this->json($v);
+    }
+
     public static function filters(array $input): array
     {
         $now=new \DateTimeImmutable('today',new \DateTimeZone('Africa/Cairo'));
@@ -105,6 +126,7 @@ final class EyeController extends Controller
         $live=Permission::scope('smarteye.camera')==='all';
         $tabs=['overview'=>'AI Overview'];
         if ($live) $tabs+=['wall'=>'Live cameras','reports'=>'Camera reports','review'=>'Event review'];
+        if ($live && Permission::scope('smarteye.locate')==='all' && can('hr.employees.view')) $tabs['location']='Last verified sighting';
         if (Permission::scope('system.audit.view')==='all') $tabs['audit']='ERP activity';
         if (can('smarteye.ask')) $tabs['ask']='AI Assistant';
         $post=$_SERVER['REQUEST_METHOD']==='POST';
