@@ -7,7 +7,7 @@ from datetime import datetime,timezone
 from fastapi import FastAPI,Request,WebSocket,WebSocketDisconnect,HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel,Field,ConfigDict,AwareDatetime
-import erp_rules, evidence, observations
+import erp_rules, evidence, observations, attendance
 ROOT=Path(__file__).resolve().parent
 key=os.getenv('SE_KEY','')
 viewer=os.getenv('SE_VIEW','')
@@ -55,11 +55,19 @@ async def lifespan(app):
         for t in tasks:t.cancel()
         await a.gather(*tasks,return_exceptions=True)
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app.include_router(attendance.router(db,demo,len(cams)))
 def view(r):
     if demo:return r.headers.get('host') in ('localhost:8091','127.0.0.1:8091')
     return secrets.compare_digest(r.headers.get('x-se-view',''),viewer)
 @app.middleware('http')
 async def check(r:Request,call):
+    if r.url.path.startswith(attendance.PREFIX+'/'):
+        try: attendance.authorize(r,demo)
+        except HTTPException as exc: return __import__('fastapi').Response(status_code=exc.status_code)
+        res=await call(r)
+        res.headers['Cache-Control']='no-store'
+        res.headers['Content-Security-Policy']="frame-ancestors 'self'"
+        return res
     if r.method=='GET' and not view(r):return __import__('fastapi').Response(status_code=403)
     if r.method=='POST' and (not key or not secrets.compare_digest(r.headers.get('authorization',''),'Bearer '+key)):return __import__('fastapi').Response(status_code=401)
     res=await call(r)
