@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime, timedelta
 
 DEFAULT_RULES = {
@@ -37,7 +38,8 @@ def merged(cfg: dict | None) -> dict:
 
 def _num(v):
     try:
-        return float(v)
+        n = float(v)
+        return n if math.isfinite(n) else None
     except (TypeError, ValueError):
         return None
 
@@ -64,7 +66,7 @@ def check_wrong(ev: dict, master: dict | None = None) -> list[tuple]:
 def check_missing(ev: dict) -> list[tuple]:
     rules = ev.get("_rules", DEFAULT_RULES)
     need = rules["required_fields"].get(ev["action"], [])
-    miss = [f for f in need if ev.get(f) in (None, "")]
+    miss = [f for f in need if ev.get(f) is None or (isinstance(ev.get(f), str) and not ev[f].strip())]
     if ev["action"] == "stock_withdrawal" and "approved_by" in miss:
         q = _num(ev.get("quantity")) or 0
         if q < float(rules["approval_threshold_qty"]):
@@ -80,24 +82,41 @@ def check_suspicious(ev: dict, history: list[dict]) -> list[tuple]:
         out.append(("suspicious", HIGH, "تعديل أو حذف بعد قفل العملية"))
     at = datetime.fromisoformat(ev["at"])
     who = ev.get("employee_id") or ev.get("user_id")
+    item = ev.get("item_id")
+    q = _num(ev.get("quantity"))
     dup_lo = at - timedelta(minutes=float(rules["duplicate_window_minutes"]))
     split_lo = at - timedelta(minutes=float(rules["split_window_minutes"]))
-    small = 0
+    small = []
     thr = float(rules["approval_threshold_qty"])
+    duplicate = False
     for h in history:
         if h["id"] == ev["id"]:
             continue
         t = datetime.fromisoformat(h["at"])
-        same = h.get("action") == ev["action"] and (h.get("employee_id") or h.get("user_id")) == who
-        if same and dup_lo <= t <= at and h.get("item_id") == ev.get("item_id") and h.get("quantity") == ev.get("quantity"):
-            out.append(("suspicious", MED, "عملية مكررة: نفس الصنف ونفس الكمية في وقت قريب"))
-            dup_lo = at  # مرة واحدة
-        if same and ev["action"] == "stock_withdrawal" and split_lo <= t <= at and h.get("item_id") == ev.get("item_id"):
-            if (_num(h.get("quantity")) or 0) < thr:
-                small += 1
-    q = _num(ev.get("quantity")) or 0
-    if ev["action"] == "stock_withdrawal" and q < thr and small + 1 >= int(rules["split_min_count"]):
-        out.append(("suspicious", HIGH, "صرف كميات صغيرة متكررة تحت حد الموافقة"))
+        if h.get("action") != ev["action"] or t > at:
+            continue
+        same_actor = bool(who) and (h.get("employee_id") or h.get("user_id")) == who
+        same_item = bool(item) and h.get("item_id") == item
+        hq = _num(h.get("quantity"))
+        # Missing fields are not evidence of a match. Different document types
+        # require their own reliable identity, not a null item and null quantity.
+        stock_match = (ev["action"] in {"stock_withdrawal", "stock_adjustment"}
+                       and same_actor and same_item and q is not None and hq == q)
+        invoice_match = (ev["action"] == "invoice_created" and bool(ev.get("reference"))
+                         and h.get("reference") == ev["reference"] and bool(ev.get("customer_id"))
+                         and h.get("customer_id") == ev["customer_id"]
+                         and _num(ev.get("amount")) is not None
+                         and _num(h.get("amount")) == _num(ev.get("amount")))
+        if dup_lo <= t and (stock_match or invoice_match):
+            duplicate = True
+        if (ev["action"] == "stock_withdrawal" and split_lo <= t
+                and same_actor and same_item and hq is not None and 0 < hq < thr):
+            small.append(hq)
+    if duplicate:
+        out.append(("suspicious", MED, "عمليات متشابهة خلال فترة قصيرة، تحتاج مراجعة"))
+    if (ev["action"] == "stock_withdrawal" and q is not None and 0 < q < thr
+            and len(small) + 1 >= int(rules["split_min_count"]) and sum(small) + q >= thr):
+        out.append(("suspicious", HIGH, "صرف كميات صغيرة متكررة تجاوز مجموعها حد الموافقة، يحتاج مراجعة"))
     if ev["action"] == "login" and ev.get("device_known") is False:
         out.append(("suspicious", MED, "دخول من جهاز غير معتاد"))
     return out
@@ -131,7 +150,12 @@ def stale_processes(refs: dict[str, dict], now: datetime, rules: dict) -> list[t
 
 def evaluate(ev: dict, history: list[dict], master: dict | None, rules: dict) -> list[tuple]:
     ev = {**ev, "_rules": rules}
-    prior = [h["action"] for h in history if ev.get("reference") and h.get("reference") == ev.get("reference") and h["id"] != ev["id"]]
+    # The bridge normalizes all received timestamps to UTC. A future action
+    # arriving first cannot satisfy the prerequisites of an older event.
+    at = datetime.fromisoformat(ev["at"])
+    prior = [h["action"] for h in history if ev.get("reference")
+             and h.get("reference") == ev.get("reference") and h["id"] != ev["id"]
+             and datetime.fromisoformat(h["at"]) <= at]
     res = check_wrong(ev, master) + check_missing(ev) + check_suspicious(ev, history)
     if ev.get("reference"):
         res += check_sequence(ev, prior)
