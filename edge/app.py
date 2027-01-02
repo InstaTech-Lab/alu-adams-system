@@ -2,11 +2,12 @@
 import asyncio as a,os,json,sqlite3,time,secrets,shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 from datetime import datetime,timezone
 from fastapi import FastAPI,Request,WebSocket,WebSocketDisconnect,HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel,Field,ConfigDict,AwareDatetime
-import erp_rules
+import erp_rules, evidence, observations, attendance
 ROOT=Path(__file__).resolve().parent
 key=os.getenv('SE_KEY','')
 viewer=os.getenv('SE_VIEW','')
@@ -26,6 +27,8 @@ else:
     if not 1<=len(cams)<=25 or not all(c['src'].startswith('rtsp://') and c['name'] for c in cams):raise ValueError('Invalid config')
 db=sqlite3.connect(os.getenv('SE_DB','demo.sqlite' if demo else 'stage.sqlite'),check_same_thread=False)
 db.execute('CREATE TABLE IF NOT EXISTS events(k TEXT PRIMARY KEY, raw TEXT, flags TEXT)')
+evidence.initialize(db)
+observations.initialize(db)
 latest={}
 async def reader(i,src):
     while True:
@@ -52,11 +55,19 @@ async def lifespan(app):
         for t in tasks:t.cancel()
         await a.gather(*tasks,return_exceptions=True)
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app.include_router(attendance.router(db,demo,len(cams)))
 def view(r):
     if demo:return r.headers.get('host') in ('localhost:8091','127.0.0.1:8091')
     return secrets.compare_digest(r.headers.get('x-se-view',''),viewer)
 @app.middleware('http')
 async def check(r:Request,call):
+    if r.url.path.startswith(attendance.PREFIX+'/'):
+        try: attendance.authorize(r,demo)
+        except HTTPException as exc: return __import__('fastapi').Response(status_code=exc.status_code)
+        res=await call(r)
+        res.headers['Cache-Control']='no-store'
+        res.headers['Content-Security-Policy']="frame-ancestors 'self'"
+        return res
     if r.method=='GET' and not view(r):return __import__('fastapi').Response(status_code=403)
     if r.method=='POST' and (not key or not secrets.compare_digest(r.headers.get('authorization',''),'Bearer '+key)):return __import__('fastapi').Response(status_code=401)
     res=await call(r)
@@ -98,7 +109,7 @@ class Event(BaseModel):
     amount:float|None=None
     customer_id:str|None=None
     zone:str|None=None
-camera_types={'station_returned':'عودة لموقع العمل','station_interrupted':'انقطاع الرصد','station_away':'مغادرة منطقة العمل','material_exit_suspected':'خروج خامة يحتاج مراجعة','restricted_zone_intrusion':'دخول منطقة محظورة','camera_offline':'فقد الاتصال بالكاميرا'}
+camera_types={'helmet_missing':'عدم ارتداء الخوذة','vest_missing':'عدم ارتداء سترة الأمان','smoking_suspected':'اشتباه تدخين للمراجعة','station_returned':'عودة لموقع العمل','station_interrupted':'انقطاع الرصد','station_away':'مغادرة منطقة العمل','material_exit_suspected':'خروج خامة يحتاج مراجعة','restricted_zone_intrusion':'دخول منطقة محظورة','camera_offline':'فقد الاتصال بالكاميرا'}
 @app.post('/smart-eye/api/events/{source}')
 async def receive(source:str,e:Event):
     v=e.model_dump(exclude_none=True)
@@ -165,6 +176,10 @@ async def history(start:date,end:date,camera:int=0,kind:str=''):
         v=json.loads(raw)
         rows.append(dict(at=datetime.fromisoformat(v['at']).astimezone(cairo).isoformat(),
                          camera=v['camera'],kind=v['action'],id=v['id'],**{k:v[k] for k in ('verified_employee','issue_id','warehouse_id','material_id') if k in v and not demo}))
+    # Evidence existence only; neither images nor hashes in general history.
+    keys={r[0] for r in db.execute("SELECT event_key FROM evidence")}
+    for row in rows:
+        row['has_evidence']=not demo and 'edge:'+row['id'] in keys
     return dict(demo=demo,rows=rows[:5000],truncated=len(rows)>5000)
 
 @app.post('/smart-eye/api/preview/{camera}')
@@ -178,3 +193,88 @@ async def preview(camera:int,r:Request):
     if not body.startswith(b'\xff\xd8') or not body.endswith(b'\xff\xd9'):raise HTTPException(422)
     latest[camera]=(time.monotonic(),bytes([camera])+bytes(body))
     return {'accepted':True}
+
+# Proof comes from the actual event frame supplied by the trusted vision engine.
+# Never silently capture a later preview and represent it as an incident frame.
+@app.post('/smart-eye/api/evidence')
+async def put_evidence(r:Request, event_id:str):
+    if demo or os.getenv('SE_EVIDENCE_ENABLED')!='1':
+        raise HTTPException(404)
+    if not 1<=len(event_id)<=160:
+        raise HTTPException(422)
+    k='edge:'+event_id
+    match=db.execute("SELECT raw, flags FROM events WHERE k=?", (k,)).fetchone()
+    if not match or not json.loads(match[1]):
+        raise HTTPException(404)
+    if json.loads(match[0])['action']=='camera_offline':
+        raise HTTPException(422)
+    if r.headers.get('content-type','').split(';')[0].lower()!='image/jpeg':
+        raise HTTPException(415)
+    data=bytearray()
+    async for chunk in r.stream():
+        if len(data)+len(chunk)>evidence.MAX_BYTES:
+            raise HTTPException(413)
+        data.extend(chunk)
+    try:
+        return evidence.save(db,k,bytes(data),datetime.now(timezone.utc).isoformat())
+    except ValueError:
+        raise HTTPException(422,'Invalid evidence image')
+    except FileExistsError:
+        raise HTTPException(409,'Existing proof cannot be replaced')
+    except OverflowError:
+        raise HTTPException(507,'Archive quota reached')
+
+@app.get('/smart-eye/api/evidence')
+async def get_evidence(event_id:str):
+    if demo or os.getenv('SE_EVIDENCE_ENABLED')!='1' or not 1<=len(event_id)<=160:
+        raise HTTPException(404)
+    try:
+        item=evidence.read(db,'edge:'+event_id)
+    except ValueError:
+        raise HTTPException(500,'Evidence integrity verification failed')
+    if not item:
+        raise HTTPException(404)
+    row=db.execute("SELECT raw FROM events WHERE k=?",('edge:'+event_id,)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    ev=json.loads(row[0])
+    return dict(item, event_id=event_id, camera=ev['camera'], at=ev['at'], demo=False)
+
+@app.get('/smart-eye/api/audit')
+async def audit(start:date,end:date):
+    if demo or not 0<=(end-start).days<=30:
+        raise HTTPException(422)
+    stamp=lambda d:datetime.combine(d,datetime.min.time(),cairo).astimezone(timezone.utc).isoformat()
+    rows=[]
+    for raw, flags in db.execute("""SELECT raw,flags FROM events WHERE k LIKE 'erp:%'
+        AND json_extract(raw,'$.at')>=? AND json_extract(raw,'$.at')<?
+        AND flags!='[]' ORDER BY json_extract(raw,'$.at') DESC LIMIT 501""",
+        (stamp(start),stamp(end+timedelta(days=1)))):
+        v=json.loads(raw)
+        rows.append(dict(at=v['at'], action=v['action'], findings=[
+            dict(priority=f['priority'], title=f['title']) for f in json.loads(flags)]))
+    return dict(demo=False,rows=rows[:500],truncated=len(rows)>500)
+
+# Feature gated; identity must come from a separately validated engine.
+class Sighting(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    employee_id:int=Field(strict=True,ge=1,le=999999999)
+    camera:int=Field(strict=True,ge=1,le=len(cams))
+    seen_at:AwareDatetime
+    identity_status:Literal['verified']
+
+@app.post('/smart-eye/api/observations')
+async def observe(s:Sighting):
+    if demo or os.getenv('SE_LOCATION_ENABLED')!='1':raise HTTPException(404)
+    try:observations.record(db,s.employee_id,s.camera,s.seen_at,datetime.now(timezone.utc))
+    except ValueError:raise HTTPException(422)
+    return {'accepted':True}
+
+@app.get('/smart-eye/api/last-seen')
+async def last_seen(employee_id:int):
+    if demo or os.getenv('SE_LOCATION_ENABLED')!='1' or not 1<=employee_id<=999999999:
+        raise HTTPException(404)
+    item=observations.last(db,employee_id,datetime.now(timezone.utc))
+    if item.get('camera'):
+        item['camera_name']=cams[item['camera']-1]['name'] if item['camera']<=len(cams) else 'Unavailable'
+    return dict(item,demo=False)

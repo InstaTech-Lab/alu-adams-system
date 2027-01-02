@@ -26,6 +26,10 @@ Router::load();
 verify(Router::routeAccess('eye.export')==='smarteye.export');
 verify(Router::match('POST','/ai-center/ask')[0]['access']==='smarteye.ask');
 denied(fn()=>(new EyeController)->download(),403);
+denied(fn()=>(new EyeController)->evidence(),403);
+denied(fn()=>(new EyeController)->locate(),403);
+verify(Router::routeAccess('eye.locate')==='smarteye.locate');
+verify(Router::routeAccess('eye.evidence')==='smarteye.evidence');
 denied(fn()=>EyeController::filters(['camera'=>26]),422);
 denied(fn()=>EyeController::filters(['end'=>'2027-02-30']),422);
 $state=['cameras'=>[['name'=>'A','online'=>true],['name'=>'B','online'=>false]]];
@@ -34,7 +38,7 @@ verify(str_contains(Assistant::answer('كام كاميرا شغالة؟',[],[],$
 $metrics=[['metric_key'=>'employees_active','metric'=>'Employees','value'=>12,'unit'=>'Staff','definition'=>'Active']];
 $links=['employees_active'=>'/employees'];
 verify(str_contains(Assistant::answer('عدد الموظفين',$metrics,$links,null,null)[0],'12'));
-$tabs=['overview'=>'AI Overview','wall'=>'Live cameras','reports'=>'Camera reports','audit'=>'ERP activity','review'=>'Event review','ask'=>'AI Assistant'];
+$tabs=['overview'=>'AI Overview','wall'=>'Live cameras','reports'=>'Camera reports','audit'=>'ERP activity','review'=>'Event review','location'=>'Last verified sighting','ask'=>'AI Assistant'];
 foreach ($tabs as $tab=>$label) {
     $html=View::partial('smarteye::index',compact('tab','tabs','state','report','metrics','links')+
         ['f'=>EyeController::filters([]),'cams'=>[],'live'=>true,'online'=>1,'rows'=>[],'review'=>[],'activity'=>[],

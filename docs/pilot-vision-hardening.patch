@@ -1,0 +1,49 @@
+--- a/bench/edge/ppe_monitor_v2.py
++++ b/bench/edge/ppe_monitor_v2.py
+@@ -964,6 +964,23 @@
+         return output
+ 
+ 
++def configure_available_classes(monitor, available_classes):
++    """Fail closed when loaded local weights lack affirmative evidence."""
++    if "person" not in available_classes:
++        raise SystemExit("Local detector has no person class; person-dependent vision disabled.")
++    required_checks = set(monitor.rules["ppe_checks"])
++    missing_ppe = sorted(required_checks - available_classes)
++    if missing_ppe:
++        log.warning("Explicit missing-PPE classes not available; disabling rules: %s", missing_ppe)
++        monitor.rules["ppe_checks"] = [x for x in monitor.rules["ppe_checks"] if x in available_classes]
++    if not monitor.phone_classes & available_classes:
++        log.warning("No cell_phone class -> phone detection disabled")
++        monitor.phone_classes = set()
++    if not monitor.smoking_classes & available_classes:
++        log.warning("No smoking class in model -> smoking detection disabled")
++        monitor.smoking_classes = set()
++
++
+ def main():
+     ap = argparse.ArgumentParser(description="PPE + security monitor v2 (one process per camera)")
+     ap.add_argument("--config", type=Path, required=True, help="factory_config.yaml")
+@@ -1054,21 +1071,9 @@
+             from fusion import Fusion
+             fusion = Fusion(inference_cfg,class_aliases,g.get("device",0),g.get("imgsz",640))
+             available_classes |= fusion.ppe.available_classes
+-        missing_ppe = [
+-            good for bad, good, *_ in PPE_ITEMS
+-            if bad in monitor.rules["ppe_checks"]
+-            and good not in available_classes and bad not in available_classes
+-        ]
+-        if missing_ppe:
+-            log.warning("PPE classes absent from model; absence alerts need review: %s", missing_ppe)
+         if local_secondary:
+             available_classes |= local_secondary.available_classes
+-        if not monitor.phone_classes & available_classes:
+-            log.warning("No cell_phone class -> phone detection disabled")
+-            monitor.phone_classes = set()
+-        if not monitor.smoking_classes & available_classes:
+-            log.warning("No smoking class in model -> smoking detection disabled")
+-            monitor.smoking_classes = set()
++        configure_available_classes(monitor, available_classes)
+         missing_carry = monitor.carry_classes - available_classes
+         if missing_carry:
+             log.warning("Carry classes not in model: %s", missing_carry)

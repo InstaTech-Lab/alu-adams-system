@@ -2,12 +2,13 @@
 declare(strict_types=1);
 namespace App\Modules\SmartEye;
 
-use App\Core\{Controller,Env,HttpException,Permission,Search};
+use App\Core\{Controller,Env,HttpException,Permission,Search,DB,Auth,Request};
 use App\Modules\Dashboard\MetricRepository;
+use App\Modules\Employees\EmployeeRepository;
 
 final class EyeController extends Controller
 {
-    public const TYPES=['station_returned'=>'Station return','station_interrupted'=>'Tracking interrupted','station_away'=>'Away from station','restricted_zone_intrusion'=>'Restricted area',
+    public const TYPES=['helmet_missing'=>'Helmet missing','vest_missing'=>'Safety vest missing','smoking_suspected'=>'Suspected smoking · review','station_returned'=>'Station return','station_interrupted'=>'Tracking interrupted','station_away'=>'Away from station','restricted_zone_intrusion'=>'Restricted area',
         'material_exit_suspected'=>'Material exit for review','camera_offline'=>'Camera disconnected'];
 
     private function requireView(bool $camera=false): void
@@ -37,6 +38,45 @@ final class EyeController extends Controller
         session_write_close();
         $v=$this->edge('grid');
         if (!isset($v['cameras'])) $this->json(['offline'=>true],503);
+        $this->json($v);
+    }
+
+
+    public function evidence(): void
+    {
+        $this->requireView(true);
+        if (Permission::scope('smarteye.evidence')!=='all') throw new HttpException(403,'Evidence denied.');
+        $id=$_GET['id']??null;
+        if (!is_string($id) || strlen($id)<1 || strlen($id)>160) throw new HttpException(422,'Invalid event ID.');
+        session_write_close();
+        $v=$this->edge('evidence',['event_id'=>$id]);
+        if (!isset($v['jpeg'],$v['sha256'],$v['event_id']) || $v['event_id']!==$id) throw new HttpException(404,'Evidence unavailable.');
+        $image=base64_decode((string)$v['jpeg'],true);
+        if ($image===false || strlen($image)>350000 || !hash_equals(hash('sha256',$image),(string)$v['sha256'])) throw new HttpException(502,'Evidence integrity error.');
+        header('Content-Type: image/jpeg');
+        header('X-Content-Type-Options: nosniff');
+        header('Content-Disposition: inline; filename="event-evidence.jpg"');
+        header('X-Evidence-SHA256: '.$v['sha256']);
+        echo $image;
+    }
+
+    public function locate(): void
+    {
+        $this->requireView(true);
+        if (Permission::scope('smarteye.locate')!=='all' || !can('hr.employees.view')) throw new HttpException(403,'Location lookup denied.');
+        $code=$_POST['code']??null;
+        if (!is_string($code) || !strlen(trim($code)) || mb_strlen($code)>60) throw new HttpException(422,'Invalid employee code.');
+        [$scope,$params]=EmployeeRepository::scope();
+        $employee=DB::one('SELECT r.id FROM employees r WHERE r.code=? AND r.status=\'active\' AND ('.$scope.')',[trim($code),...$params]);
+        if (!$employee) throw new HttpException(404,'Employee unavailable.');
+        $id=(int)$employee['id'];
+        // If the audit insert fails, fail closed: no employee location is disclosed.
+        DB::insert('audit_log',[
+            'user_id'=>Auth::id(),'ip'=>Request::ip(),'entity_type'=>'employee','entity_id'=>$id,
+            'action'=>'smart_eye_location_lookup','reason'=>'Authorized last sighting query'
+        ]);
+        $v=$this->edge('last-seen',['employee_id'=>$id]);
+        if (!$v || !in_array($v['status']??'', ['not_seen','ambiguous','last_seen'],true)) $this->json(['status'=>'unavailable'],503);
         $this->json($v);
     }
 
@@ -86,6 +126,7 @@ final class EyeController extends Controller
         $live=Permission::scope('smarteye.camera')==='all';
         $tabs=['overview'=>'AI Overview'];
         if ($live) $tabs+=['wall'=>'Live cameras','reports'=>'Camera reports','review'=>'Event review'];
+        if ($live && Permission::scope('smarteye.locate')==='all' && can('hr.employees.view')) $tabs['location']='Last verified sighting';
         if (Permission::scope('system.audit.view')==='all') $tabs['audit']='ERP activity';
         if (can('smarteye.ask')) $tabs['ask']='AI Assistant';
         $post=$_SERVER['REQUEST_METHOD']==='POST';
@@ -99,6 +140,7 @@ final class EyeController extends Controller
         $rows=$report['rows']??[];
         $review=$tab==='review'?ReviewRepository::review($rows):[];
         $activity=$tab==='audit'?ReviewRepository::activity():[];
+        $audit=$tab==='audit'?$this->edge('audit',['start'=>$f['start'],'end'=>$f['end']]):null;
         $metrics=can('dashboard.kpis.view')?MetricRepository::rows():[];
         $links=MetricRepository::links($metrics);
         $q=$answer=''; $sources=[];
@@ -107,6 +149,6 @@ final class EyeController extends Controller
             if (mb_strlen($q)<2 || mb_strlen($q)>220) throw new HttpException(422,'Use 2–220 characters.');
             [$answer,$sources]=Assistant::answer($q,$metrics,$links,$state,$report);
         }
-        $this->view('smarteye::index',compact('review','activity','tabs','tab','live','cams','online','state','report','rows','metrics','links','f','q','answer','sources')+['title'=>'Smart Eye']);
+        $this->view('smarteye::index',compact('audit','review','activity','tabs','tab','live','cams','online','state','report','rows','metrics','links','f','q','answer','sources')+['title'=>'Smart Eye']);
     }
 }
